@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fff8fc">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>口袋日历</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="reader.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="line frame">
+      <a href="#top" class="brand"><span aria-hidden="true">♡</span>口袋日历</a>
+      <nav id="tabs" aria-label="查看内容" hidden>
+        <button data-tab="calendar">行程</button><button data-tab="saved">想去</button><button data-tab="pack">清单</button>
+      </nav>
+    </div>
+  </header>
+  <main id="top" class="frame">
+    <section id="load-panel" class="load-panel">
+      <div class="cover-mark" aria-hidden="true">♡</div>
+      <h1>打开我的日历</h1>
+      <p>第一次打开时，从 iCloud 云盘选择日历的 HTML 或 JSON 文件。下次在同一个 Safari 直接点开。</p>
+      <label class="primary file-button">从「文件」选择日历<input type="file" id="file" accept=".html,.htm,.json,text/html,application/json"></label>
+      <button id="cancel-import" hidden>回到已打开的日历</button>
+      <p class="hint">日历只在你的设备中读取和保存。</p>
+    </section>
+    <p id="message" role="status" hidden></p>
+    <section id="app" hidden aria-label="我的日历"></section>
+    <noscript><p>请在 Safari 中允许 JavaScript 后打开阅读器。离线文件本身带有可直接阅读的文字日历。</p></noscript>
+  </main>
+  <footer class="frame foot"><button id="choose" hidden>换一个日历文件</button><a href="#top">回到顶部 ↑</a></footer>
+</body>
+</html>
