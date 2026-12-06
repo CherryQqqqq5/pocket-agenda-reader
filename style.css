@@ -73,3 +73,4 @@ dl{margin:0}dl>div{display:grid;grid-template-columns:minmax(75px,25%) 1fr;gap:8
 .past,.old-day{--cat:#61616c;--tint:#e6e6eb;--purple:#5e606a;--muted:#63646d;--ink:#555761;--line:#dedee5}
 .old-day,.past .time,.past .core,.past summary::after{color:#60616a}
 .past:not([open]) .core{display:none}
+.past .tag{background:#e6e6eb;color:#555761}

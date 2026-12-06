@@ -212,7 +212,7 @@
       (mode==='day'?'<div class="paging">'+(prev>=0?'<a class="pick-day" href="#d-'+model.days[prev].date+'">← 前一天</a>':'')+(next<model.days.length?'<a class="pick-day" href="#d-'+model.days[next].date+'">后一天 →</a>':'')+'</div>':'')+'</section>';
   }
   function calendar() {
-    const milestones=only(model.milestones,([date,time,title,note,id])=>'<li>'+eventLink(id,date+' '+time+' · '+title)+'<div class="small">'+esc(note)+'</div></li>');
+    const milestones=only((model.milestones||[]).filter(m=>!isPast(events.get(m[4]))),([date,time,title,note,id])=>'<li>'+eventLink(id,date+' '+time+' · '+title)+'<div class="small">'+esc(note)+'</div></li>');
     return cover()+dates()+tools()+(milestones?'<details class="key-times"><summary>首次参会 · 关键时间</summary><ul>'+milestones+'</ul></details>':'')+
       (mode==='day'?model.days.filter(d=>d.date===active):model.days.slice().sort((a,b)=>Number(a.date<today)-Number(b.date<today))).map(daySection).join('')+'<p class="small">'+esc(model.footnote)+' '+only(model.credits,([l,u])=>https(u)?'<a href="'+esc(https(u))+'" rel="noreferrer" target="_blank">'+esc(l)+'</a> ':'')+'</p>';
   }
