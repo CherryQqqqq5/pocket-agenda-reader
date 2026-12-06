@@ -8,6 +8,47 @@
   const PACKAGE = 'pocket-agenda.current.v1';
   let model, events, dayOf, saved = new Set(), packed = new Set();
   let mode = 'all', filter = '', active, tab = 'calendar';
+  let now, today, localDate, changeTimer;
+  const isPast = e => Number.isFinite(e.endAt) && e.endAt<=now;
+  const running = e => e.startAt<=now && now<e.endAt;
+  const byTime = (a,b) => Number(isPast(a))-Number(isPast(b)) || Number(running(b))-Number(running(a));
+  function readClock() {
+    now=Date.now();
+    const date=Object.fromEntries(localDate.formatToParts(now).map(p=>[p.type,p.value]));
+    today=[date.year,date.month,date.day].join('-');
+  }
+  function armClock() {
+    clearTimeout(changeTimer);
+    let next=now+60000;
+    for(const e of events.values())for(const t of [e.startAt,e.endAt])if(t>now && t<next)next=t;
+    changeTimer=setTimeout(tick,Math.max(50,next-Date.now()+30));
+  }
+  function tick() {
+    if(!model)return;
+    const before=now, previous=today;
+    readClock();
+    armClock();
+    const changed=previous!==today || now<before || [...events.values()].some(e=>
+      (before<e.startAt && e.startAt<=now) || (before<e.endAt && e.endAt<=now));
+    if(!changed || tab==='pack' || location.hash.startsWith('#e-') || app.hidden)return;
+    const follow=active===previous && previous!==today && model.days.some(d=>d.date===today);
+    if(follow)active=today;
+    const open=[...app.querySelectorAll('details[open]')].map(d=>[d.dataset.event,d.id,d.classList.contains('key-times')]);
+    const anchor=[...app.querySelectorAll('[data-event]')].find(d=>d.getBoundingClientRect().bottom>0 && d.getBoundingClientRect().top<innerHeight && !isPast(events.get(d.dataset.event)));
+    const y=anchor?.getBoundingClientRect().top;
+    draw();
+    for(const [id,key,miles] of open){
+      const node=id?app.querySelector('[data-event="'+id+'"]'):key?document.getElementById(key):miles?app.querySelector('.key-times'):null;
+      if(node)node.open=true;
+    }
+    if(follow)window.scrollTo(0,0);
+    else if(anchor && scrollY>0){
+      const after=app.querySelector('[data-event="'+anchor.dataset.event+'"]');
+      if(after)window.scrollBy(0,after.getBoundingClientRect().top-y);
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
+  window.addEventListener('pageshow',tick);
   const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const idOK = s => typeof s === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(s);
   function https(value) {
@@ -22,6 +63,9 @@
     const ids = new Set();
     for (const e of m.entries) {
       if (!e || !idOK(e.id) || ids.has(e.id) || !Object.hasOwn(TYPES,e.type) || !isText(e.title)) fail();
+      if(e.startAt!==undefined || e.endAt!==undefined){
+        if(!Number.isSafeInteger(e.startAt)||!Number.isSafeInteger(e.endAt)||e.endAt<e.startAt)fail();
+      }
       ids.add(e.id);
     }
     for (const e of m.entries) {
@@ -31,6 +75,11 @@
       if (e.prep && (!Array.isArray(e.prep) || !e.prep.every(isText))) fail();
     }
     const days = new Set();
+    if(m.selected && (!Array.isArray(m.selected)||m.selected.some(i=>!ids.has(i))))fail();
+    if(m.timeZone!==undefined){
+      if(!isText(m.timeZone))fail();
+      try { new Intl.DateTimeFormat('en',{timeZone:m.timeZone}); } catch { fail(); }
+    }
     for (const d of m.days) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date) || days.has(d.date) || !isText(d.title) || !Array.isArray(d.entries) || d.entries.some(i=>!ids.has(i))) fail();
       days.add(d.date);
@@ -67,7 +116,14 @@
       }
       for (const [i] of d.focus||[]) if(!dayOf.has(i)) dayOf.set(i,d.date);
     }
-    active=m.days[0].date; saved=getSet('saved'); packed=getSet('packed'); filter=''; mode='all';
+    localDate=new Intl.DateTimeFormat('en',{timeZone:m.timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
+    readClock();
+    active=(m.days.find(d=>d.date>=today)||m.days.at(-1)).date;
+    saved=getSet('saved'); packed=getSet('packed'); filter=''; mode='all';
+    const imported=getSet('imported');
+    for(const id of m.selected||[])if(!imported.has(id)){saved.add(id);imported.add(id);}
+    if(m.selected?.length && write(m.id+'.saved',JSON.stringify([...saved])))write(m.id+'.imported',JSON.stringify([...imported]));
+    armClock();
     document.title=m.title+' · 口袋日历';
     picker.hidden=true; app.hidden=false; $('#choose').hidden=false; $('#tabs').hidden=false;
     const ok=!remember || write(PACKAGE,JSON.stringify(m));
@@ -109,7 +165,7 @@
     return '<section class="hero"><div><span class="eyebrow">'+esc(model.subtitle)+'</span><h1>'+esc(model.title)+'</h1><p>'+esc(model.caption)+'</p></div>'+(good?'<img src="'+model.cover+'" alt="日历封面插画">':'')+'</section>';
   };
   const dates = () => '<nav class="cal-nav" aria-label="选择日期"><div class="date-grid">'+model.days.map(d=>
-    '<a href="#d-'+d.date+'" aria-label="'+esc(firstDate(d.date)+' '+d.title)+'"'+(d.date===active?' aria-current="date"':'')+'><small>'+week(d.date)+'</small><strong>'+d.date.slice(-2)+'</strong></a>').join('')+'</div></nav>';
+    '<a href="#d-'+d.date+'" class="'+(d.date<today?'past-date':'')+'" aria-label="'+esc(firstDate(d.date)+' '+d.title)+'"'+(d.date===active?' aria-current="date"':'')+'><small>'+(d.date===today?'今天':week(d.date))+'</small><strong>'+d.date.slice(-2)+'</strong></a>').join('')+'</div></nav>';
   function tools() {
     return '<div class="tools"><div class="switch" aria-label="日历视图"><button data-mode="all" aria-pressed="'+(mode==='all')+'">全程连续看</button><button data-mode="day" aria-pressed="'+(mode==='day')+'">只看一天</button></div><div class="filters" aria-label="筛选类型">'+
       ['',...Object.keys(TYPES)].map(t=>'<button class="'+t+'" data-filter="'+t+'" aria-pressed="'+(filter===t)+'" title="'+(names[t]||'全部类型')+'">'+(t?'<i></i>':'')+(TYPES[t]||'全部')+'</button>').join('')+'</div></div>';
@@ -117,14 +173,16 @@
   function saveButton(e) {
     return '<button class="save" data-save="'+e.id+'" aria-pressed="'+saved.has(e.id)+'">'+(saved.has(e.id)?'♥ 已加入想去':'♡ 加入想去')+'</button>';
   }
-  function card(e) {
-    return '<details class="event '+e.type+'" data-event="'+e.id+'"><summary><span class="rowmeta">'+chip(e)+'<span class="time">'+esc(e.clock)+'</span><span>'+esc(e.label)+'</span></span><strong>'+esc(e.title)+'</strong><span class="core">'+esc(e.core)+'</span></summary><div class="detail"></div></details>';
+  function card(e,archive=false) {
+    const past=archive||isPast(e), live=!past && running(e) && !e.flex;
+    const status=past?'<span>已结束</span>':live?'<b class="live-label">进行中</b>':'';
+    return '<details class="event '+e.type+(past?' past':live?' live':'')+'" data-event="'+e.id+'"><summary><span class="rowmeta">'+status+chip(e)+'<span class="time">'+esc(e.clock)+'</span><span>'+esc(e.label)+'</span></span><strong>'+esc(e.title)+'</strong><span class="core">'+esc(e.core)+'</span></summary><div class="detail"></div></details>';
   }
   function details(e) {
     const section=(title,body)=>'<section><h4>'+title+'</h4>'+body+'</section>';
     let html='<div class="facts"><div>'+esc(e.when || e.clock)+'</div><div>'+esc(e.place)+'</div>'+(e.food?'<div>餐食 · '+esc(e.food)+'</div>':'')+'</div>';
     if(e.en)html+='<p class="small" lang="en">'+esc(e.en)+'</p>';
-    if(e.options?.length)html+=section('可选场次','<div class="slot">'+e.options.map(i=>{const child=events.get(i);return '<div class="pack-group">'+eventLink(i,child.title)+'<p class="small">'+esc(child.clock)+' · '+esc(child.place)+'</p><p>'+esc(child.core)+'</p>'+(child.food?'<div class="small">餐食 · '+esc(child.food)+'</div>':'')+'</div>';}).join('')+'</div>');
+    if(e.options?.length)html+=section('可选场次','<div class="slot">'+e.options.map(i=>events.get(i)).sort(byTime).map(child=>'<div class="pack-group'+(isPast(child)?' past':'')+'">'+eventLink(child.id,child.title)+'<p class="small">'+(isPast(child)?'已结束 · ':'')+esc(child.clock)+' · '+esc(child.place)+'</p><p>'+esc(child.core)+'</p>'+(child.food?'<div class="small">餐食 · '+esc(child.food)+'</div>':'')+'</div>').join('')+'</div>');
     if(e.schedule?.length)html+=section('详细安排','<dl>'+only(e.schedule,([l,r])=>'<div><dt>'+esc(l)+'</dt><dd>'+esc(r)+'</dd></div>')+'</dl>');
     if(e.prep?.length)html+=section('去之前准备','<ul>'+only(e.prep,p=>'<li>'+esc(p)+'</li>')+'</ul>');
     if(e.overlaps?.length)html+=section('同时段还有','<div class="refs">'+only(e.overlaps,i=>eventLink(i,events.get(i).title))+'</div>');
@@ -133,17 +191,30 @@
   }
   function daySection(d) {
     const prev=model.days.indexOf(d)-1, next=prev+2;
+    const old=d.date<today, ended=e=>old||isPast(e);
     const items=d.entries.map(i=>events.get(i)).filter(e=>!filter||e.type===filter);
-    const groups=[[false,''],[true,'可灵活安排']];
-    return '<section class="day" id="date-'+d.date+'"><span class="day-info">'+firstDate(d.date)+' · '+week(d.date)+'</span><h2>'+esc(d.title)+'</h2><p class="tip">'+esc(d.tip)+'</p>'+
-      '<div class="quick">'+(d.stay?eventLink(d.stay,'今晚住 '+(events.get(d.stay).short||events.get(d.stay).title)):'')+only(d.focus,([id,t])=>eventLink(id,t))+'</div>'+
-      (items.length?groups.map(([flex,title])=>{const part=items.filter(e=>Boolean(e.flex)===flex);return part.length?(title?'<h3>'+title+'</h3>':'')+part.map(card).join(''):'';}).join(''):'<p class="empty">这天没有选中类型的安排。<button data-filter="">显示全部</button></p>')+
+    const current=items.filter(e=>!ended(e)), past=items.filter(ended);
+    const future=current.filter(e=>!e.flex && !running(e)), live=current.filter(e=>!e.flex && running(e));
+    const group=(part,title)=>part.length?((title?'<h3>'+title+'</h3>':'')+part.map(e=>card(e)).join('')):'';
+    const shortcuts=done=>only((d.focus||[]).filter(([id])=>ended(events.get(id))===done),([id,t])=>eventLink(id,t));
+    const info=old?'已结束':d.date===today?'今天 · '+week(d.date):week(d.date);
+    const activePick=live.filter(e=>saved.has(e.id)).at(-1);
+    const nextPick=future.find(e=>saved.has(e.id));
+    const highlights=[activePick?'现在 · '+activePick.title+' · '+activePick.place:'',
+      nextPick?'下一场 · '+nextPick.start+' '+nextPick.title+' · '+nextPick.place:''].filter(Boolean);
+    const tip=d.date===today && highlights.length?highlights.map(esc).join('<br>'):esc(d.tip);
+    const archive=past.length||shortcuts(true)?'<details class="archive" id="archive-'+d.date+'"'+(old?' open':'')+'><summary>已结束 · '+past.length+' 项</summary><div class="quick">'+shortcuts(true)+'</div>'+past.map(e=>card(e,old)).join('')+'</details>':'';
+    return '<section class="day'+(old?' old-day':'')+'" id="date-'+d.date+'"><span class="day-info">'+firstDate(d.date)+' · '+info+'</span><h2>'+esc(d.title)+'</h2>'+
+      (!old && (d.date!==today||highlights.length||!past.length)?'<p class="tip">'+tip+'</p>':'')+
+      (!old?'<div class="quick">'+shortcuts(false)+(d.stay?eventLink(d.stay,'今晚住 '+(events.get(d.stay).short||events.get(d.stay).title)):'')+'</div>':'')+
+      group(live,'正在进行')+group(future,live.length||past.length?'接下来':'')+group(current.filter(e=>e.flex),'可灵活安排')+archive+
+      (items.length?'':'<p class="empty">这天没有选中类型的安排。<button data-filter="">显示全部</button></p>')+
       (mode==='day'?'<div class="paging">'+(prev>=0?'<a class="pick-day" href="#d-'+model.days[prev].date+'">← 前一天</a>':'')+(next<model.days.length?'<a class="pick-day" href="#d-'+model.days[next].date+'">后一天 →</a>':'')+'</div>':'')+'</section>';
   }
   function calendar() {
     const milestones=only(model.milestones,([date,time,title,note,id])=>'<li>'+eventLink(id,date+' '+time+' · '+title)+'<div class="small">'+esc(note)+'</div></li>');
     return cover()+dates()+tools()+(milestones?'<details class="key-times"><summary>首次参会 · 关键时间</summary><ul>'+milestones+'</ul></details>':'')+
-      (mode==='day'?model.days.filter(d=>d.date===active):model.days).map(daySection).join('')+'<p class="small">'+esc(model.footnote)+' '+only(model.credits,([l,u])=>https(u)?'<a href="'+esc(https(u))+'" rel="noreferrer" target="_blank">'+esc(l)+'</a> ':'')+'</p>';
+      (mode==='day'?model.days.filter(d=>d.date===active):model.days.slice().sort((a,b)=>Number(a.date<today)-Number(b.date<today))).map(daySection).join('')+'<p class="small">'+esc(model.footnote)+' '+only(model.credits,([l,u])=>https(u)?'<a href="'+esc(https(u))+'" rel="noreferrer" target="_blank">'+esc(l)+'</a> ':'')+'</p>';
   }
   function packPage() {
     const total=model.pack.reduce((n,g)=>n+g.items.length,0);
@@ -154,7 +225,7 @@
     $('#tabs').querySelectorAll('button').forEach(b=>{if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     if(tab==='pack')app.innerHTML=packPage();
     else if(tab==='saved'){
-      const list=[...saved].map(i=>events.get(i)).filter(Boolean).sort((a,b)=>(dayOf.get(a.id)||'').localeCompare(dayOf.get(b.id)||'') || String(a.start||'').localeCompare(String(b.start||'')));
+      const list=[...saved].map(i=>events.get(i)).filter(Boolean).sort((a,b)=>byTime(a,b)||(dayOf.get(a.id)||'').localeCompare(dayOf.get(b.id)||'') || String(a.start||'').localeCompare(String(b.start||'')));
       app.innerHTML='<div class="section-head"><h2>我想去的场次</h2></div>'+(list.length?list.map(e=>'<div class="small">'+esc(dayOf.get(e.id)||'')+'</div>'+card(e)).join(''):'<p class="empty">在活动详情里点「加入想去」，就能在这里找到。</p>');
     }else app.innerHTML=calendar();
   }

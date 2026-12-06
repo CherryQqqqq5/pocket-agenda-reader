@@ -64,3 +64,12 @@ dl{margin:0}dl>div{display:grid;grid-template-columns:minmax(75px,25%) 1fr;gap:8
   .day{padding-top:13px}.event summary,.detail{padding:10px 11px}.day h2{font-size:1.42rem}dl>div{grid-template-columns:minmax(65px,28%) 1fr}.switch button{padding:4px 10px}
 }
 @media(max-width:355px){.frame{width:calc(100% - 20px)}.hero img{width:28%}.event summary,.detail{padding:8px}}
+.day>h3{margin:16px 0 6px;font-size:1rem;color:var(--purple)}
+.event.live{border-color:#e5b4d5;border-inline-start-color:#c64a87;background:linear-gradient(110deg,#fff3f8,#fdfaff)}
+.live-label{color:#9a2864;background:#fce2ef;padding:2px 8px;border-radius:9px}
+.archive{margin:14px 0;color:#60616b}
+.archive>summary{list-style:revert;background:#efeff2;border-radius:11px;padding:11px 13px;font-weight:600;font-size:.92rem}
+.archive .quick a,.date-grid a.past-date:not([aria-current]),.past{background:#f4f4f6;color:#61616c;border-color:#d8d7df}
+.past,.old-day{--cat:#61616c;--tint:#e6e6eb;--purple:#5e606a;--muted:#63646d;--ink:#555761;--line:#dedee5}
+.old-day,.past .time,.past .core,.past summary::after{color:#60616a}
+.past:not([open]) .core{display:none}

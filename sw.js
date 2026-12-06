@@ -1,6 +1,6 @@
-const CACHE='pocket-agenda-shell-1';
+const CACHE='pocket-agenda-shell-2';
 const root=new URL('./',self.location.href).href;
-const assets=['index.html','style.css','reader.js'].map(file=>new URL(file,root).href);
+const assets=['index.html','style.css?v=2','reader.js?v=2'].map(file=>new URL(file,root).href);
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting()));
 });
