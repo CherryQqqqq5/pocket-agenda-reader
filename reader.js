@@ -11,7 +11,9 @@
   let now, today, localDate, changeTimer;
   const isPast = e => Number.isFinite(e.endAt) && e.endAt<=now;
   const running = e => e.startAt<=now && now<e.endAt;
-  const byTime = (a,b) => Number(isPast(a))-Number(isPast(b)) || Number(running(b))-Number(running(a));
+  const byRank = (a,b) => (b.rank||0)-(a.rank||0);
+  const byTime = (a,b) => Number(isPast(a))-Number(isPast(b)) || Number(running(b))-Number(running(a)) ||
+    (running(a) && running(b) ? Number(!!a.flex)-Number(!!b.flex) || byRank(a,b) : 0);
   function readClock() {
     now=Date.now();
     const date=Object.fromEntries(localDate.formatToParts(now).map(p=>[p.type,p.value]));
@@ -63,6 +65,8 @@
     const ids = new Set();
     for (const e of m.entries) {
       if (!e || !idOK(e.id) || ids.has(e.id) || !Object.hasOwn(TYPES,e.type) || !isText(e.title)) fail();
+      if(e.rank!==undefined && !Number.isSafeInteger(e.rank)) fail();
+      for(const key of ['startOnly','essential']) if(e[key]!==undefined && typeof e[key]!=='boolean') fail();
       if(e.startAt!==undefined || e.endAt!==undefined){
         if(!Number.isSafeInteger(e.startAt)||!Number.isSafeInteger(e.endAt)||e.endAt<e.startAt)fail();
       }
@@ -175,7 +179,7 @@
   }
   function card(e,archive=false) {
     const past=archive||isPast(e), live=!past && running(e) && !e.flex;
-    const status=past?'<span>已结束</span>':live?'<b class="live-label">进行中</b>':'';
+    const status=past?'<span>'+(e.startOnly?'已过开场时间':'已结束')+'</span>':live?'<b class="live-label">'+(e.startOnly?'正在开场':'进行中')+'</b>':'';
     return '<details class="event '+e.type+(past?' past':live?' live':'')+'" data-event="'+e.id+'"><summary><span class="rowmeta">'+status+chip(e)+'<span class="time">'+esc(e.clock)+'</span><span>'+esc(e.label)+'</span></span><strong>'+esc(e.title)+'</strong><span class="core">'+esc(e.core)+'</span></summary><div class="detail"></div></details>';
   }
   function details(e) {
@@ -194,16 +198,17 @@
     const old=d.date<today, ended=e=>old||isPast(e);
     const items=d.entries.map(i=>events.get(i)).filter(e=>!filter||e.type===filter);
     const current=items.filter(e=>!ended(e)), past=items.filter(ended);
-    const future=current.filter(e=>!e.flex && !running(e)), live=current.filter(e=>!e.flex && running(e));
+    const future=current.filter(e=>!e.flex && !running(e)), live=current.filter(e=>!e.flex && running(e)).sort(byRank);
     const group=(part,title)=>part.length?((title?'<h3>'+title+'</h3>':'')+part.map(e=>card(e)).join('')):'';
     const shortcuts=done=>only((d.focus||[]).filter(([id])=>ended(events.get(id))===done),([id,t])=>eventLink(id,t));
     const info=old?'已结束':d.date===today?'今天 · '+week(d.date):week(d.date);
-    const activePick=live.filter(e=>saved.has(e.id)).at(-1);
-    const nextPick=future.find(e=>saved.has(e.id));
-    const highlights=[activePick?'现在 · '+activePick.title+' · '+activePick.place:'',
-      nextPick?'下一场 · '+nextPick.start+' '+nextPick.title+' · '+nextPick.place:''].filter(Boolean);
+    const picks=live.filter(e=>e.essential||saved.has(e.id)).sort((a,b)=>byRank(a,b)||b.startAt-a.startAt);
+    const nextPick=future.find(e=>e.essential||saved.has(e.id));
+    const highlights=picks.filter((e,i)=>!i || (e.rank>0 && e.rank===picks[0].rank && e.startAt===picks[0].startAt))
+      .map(e=>'现在 · '+e.title+' · '+e.place);
+    if(nextPick)highlights.push('下一场 · '+nextPick.start+' '+nextPick.title+' · '+nextPick.place);
     const tip=d.date===today && highlights.length?highlights.map(esc).join('<br>'):esc(d.tip);
-    const archive=past.length||shortcuts(true)?'<details class="archive" id="archive-'+d.date+'"'+(old?' open':'')+'><summary>已结束 · '+past.length+' 项</summary><div class="quick">'+shortcuts(true)+'</div>'+past.map(e=>card(e,old)).join('')+'</details>':'';
+    const archive=past.length||shortcuts(true)?'<details class="archive" id="archive-'+d.date+'"'+(old?' open':'')+'><summary>'+(past.some(e=>e.startOnly)?'已过时间':'已结束')+' · '+past.length+' 项</summary><div class="quick">'+shortcuts(true)+'</div>'+past.map(e=>card(e,old)).join('')+'</details>':'';
     return '<section class="day'+(old?' old-day':'')+'" id="date-'+d.date+'"><span class="day-info">'+firstDate(d.date)+' · '+info+'</span><h2>'+esc(d.title)+'</h2>'+
       (!old && (d.date!==today||highlights.length||!past.length)?'<p class="tip">'+tip+'</p>':'')+
       (!old?'<div class="quick">'+shortcuts(false)+(d.stay?eventLink(d.stay,'今晚住 '+(events.get(d.stay).short||events.get(d.stay).title)):'')+'</div>':'')+
@@ -225,7 +230,7 @@
     $('#tabs').querySelectorAll('button').forEach(b=>{if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     if(tab==='pack')app.innerHTML=packPage();
     else if(tab==='saved'){
-      const list=[...saved].map(i=>events.get(i)).filter(Boolean).sort((a,b)=>byTime(a,b)||(dayOf.get(a.id)||'').localeCompare(dayOf.get(b.id)||'') || String(a.start||'').localeCompare(String(b.start||'')));
+      const list=[...saved].map(i=>events.get(i)).filter(Boolean).sort((a,b)=>byTime(a,b)||(dayOf.get(a.id)||'').localeCompare(dayOf.get(b.id)||'') || String(a.start||'').localeCompare(String(b.start||'')) || byRank(a,b));
       app.innerHTML='<div class="section-head"><h2>我想去的场次</h2></div>'+(list.length?list.map(e=>'<div class="small">'+esc(dayOf.get(e.id)||'')+'</div>'+card(e)).join(''):'<p class="empty">在活动详情里点「加入想去」，就能在这里找到。</p>');
     }else app.innerHTML=calendar();
   }
